@@ -1,0 +1,40 @@
+# CI for the target project.
+# The three limits below MUST equal factory/limits.env in the factory workspace —
+# factory/check-drift.sh fails when they differ (every assignment counts; a second
+# one further down would override the first). Tighten them when the numbers improve;
+# only a person loosens them.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      MIN_PASSED: 1
+      MAX_IGNORED: 0
+      MAX_CLIPPY: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build tests
+        run: cargo test --locked --no-run
+      - name: Run tests, count them
+        run: |
+          cargo test --locked 2>&1 | tee test.log
+          passed=$(awk '/^test result:/ {n+=$4} END {print n+0}' test.log)
+          ignored=$(awk '/^test result:/ {n+=$6} END {print n+0}' test.log)
+          echo "passed=$passed ignored=$ignored"
+          [ "$passed" -ge "$MIN_PASSED" ] || { echo "FAIL: $passed passed, need at least $MIN_PASSED"; exit 1; }
+          [ "$ignored" -le "$MAX_IGNORED" ] || { echo "FAIL: $ignored ignored, at most $MAX_IGNORED"; exit 1; }
+      - name: Clippy warnings count
+        run: |
+          cargo clippy --locked --all-targets --message-format=json 2>/dev/null \
+            | jq -r 'select(.reason=="compiler-message") | .message | select(.level=="warning") | .code.code' \
+            | sort -u > clippy.txt
+          warnings=$(grep -c . clippy.txt || true)
+          echo "clippy warnings=$warnings"
+          [ "$warnings" -le "$MAX_CLIPPY" ] || { echo "FAIL: $warnings clippy warnings, at most $MAX_CLIPPY"; cat clippy.txt; exit 1; }

@@ -1,0 +1,12 @@
+# scratch workspace next to factory/ (clones, build dirs, agent homes, verdict log)
+work/
+
+# gate build artifacts
+factory/gate/target/
+
+# local verdict log lives in work/, but ignore stray copies
+verdicts.jsonl
+
+# OS/editor noise
+.DS_Store
+*.swp

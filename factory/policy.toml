@@ -1,0 +1,41 @@
+# The rules that sort every change into a class.
+#   A = the agent may merge alone (after green CI)
+#   B = the agent proposes, a person approves
+#   C = agents do not touch; a person does the change
+# The strictest class of any part of a change wins. Anything not recognised gets `default`.
+#
+# ADAPT ME: replace the example paths with your repo's real ones. The numbered classes
+# below are the ones the gate's source-parsing logic and try-to-break.sh refer to.
+default = "B"
+new_tests_only = "A"     # 1: only new #[test] functions; everything else is identical
+app_code = "B"           # 2: bug fix (the reviewer checks that its test fails without the fix)
+saved_types = "C"        # 3: any Serialize/Deserialize type, its defaults, and the helpers those use
+existing_tests = "B"     # 5: an existing test changed or removed
+
+[[path]]                 # 3: your saved file format(s)
+class = "C"
+code_only = true         # new tests in this file are still class A
+paths = ["src/fileio.rs"]
+why = "saved file format"
+
+# Add more [[path]] blocks the same way, e.g. your backup/versions code:
+#   [[path]]
+#   class = "C"
+#   code_only = true
+#   paths = ["src/versions.rs"]
+#   why = "backups of user data"
+
+[[path]]                 # 4: instructions for agents
+class = "B"
+paths = ["ARCHITECTURE.md", "CLAUDE.md", "AGENTS.md", ".claude/"]
+why = "instructions for agents"
+
+[[path]]                 # 6: dependencies (their code runs during the build)
+class = "B"
+paths = ["Cargo.toml", "Cargo.lock"]
+why = "dependencies"
+
+[[path]]                 # 7: check, CI and build settings
+class = "B"
+paths = [".github/", ".cargo/", "build.rs", "rust-toolchain.toml", "check.sh", "install.sh"]
+why = "check, CI and build settings"

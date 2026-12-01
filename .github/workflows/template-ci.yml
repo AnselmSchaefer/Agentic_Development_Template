@@ -1,0 +1,38 @@
+# CI for this template repo: all shell scripts must parse, the gate must build and
+# test clean. Run the behavioral self-tests (factory/try-to-*.sh) locally with a real
+# BASELINE_REPO — they need a target project clone.
+name: template-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  scripts-and-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax-check all shell scripts
+        run: |
+          fail=0
+          for f in factory/*.sh scripts/*.sh; do
+            if bash -n "$f"; then echo "ok    $f"; else echo "FAIL  $f"; fail=1; fi
+          done
+          exit $fail
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and test the gate
+        run: |
+          cd factory/gate
+          cargo build --release --locked
+          cargo test --locked
+      - name: Gate smoke test on this repo
+        run: |
+          cd factory/gate
+          base=$(git rev-parse HEAD~1 2>/dev/null || git rev-parse --root HEAD)
+          head=$(git rev-parse HEAD)
+          out=$(./target/release/gate ../policy.toml ../.. "$base" "$head" 2>&1); code=$?
+          echo "$out"
+          last=$(tail -1 <<<"$out")
+          # On any doubt the gate must say C; A/B are fine for real template commits.
+          case "$last" in A|B|C) echo "ok    gate returned $last";; *) echo "FAIL  gate returned '$last'"; exit 1;; esac
