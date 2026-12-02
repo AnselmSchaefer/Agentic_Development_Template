@@ -1,6 +1,6 @@
 # AGENTS.md — orchestrator workspace
 
-<!-- Copy this file, CLAUDE.md, ROUTING.md and CONTRACTS.md from workspace/ to your workspace root
+<!-- Copy this file, ROUTING.md and CONTRACTS.md from workspace/ to your workspace root
      (it replaces the template's own AGENTS.md). Replace every <placeholder>. -->
 
 This is the **orchestrator workspace** for items (issues, stories) that span several repos. It was

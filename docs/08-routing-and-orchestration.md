@@ -11,7 +11,7 @@ the same kind. This chapter adds two things that came out of running the factory
    subagent in its own worktree, and runs every result through the factory before a person sees it.
 
 The payload is in [`workspace/`](../workspace/): `AGENTS.md` (the item workflow), `ROUTING.md` (who does
-what), `CONTRACTS.md` (how the repos fit together), `CLAUDE.md` (imports AGENTS.md) and `shared-CLAUDE.md`
+what), `CONTRACTS.md` (how the repos fit together) and `shared-CLAUDE.md`
 (project-wide facts for the parent folder).
 
 ## Layout
