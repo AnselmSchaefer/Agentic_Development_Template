@@ -1,5 +1,6 @@
-//! Sorts a change into class A, B or C by the rules in policy.toml.
+//! Sorts a change into class A, B or C by the rules in policy.toml, and names the files a strong model must review.
 //! Usage: gate <policy.toml> <repo> <base> <head>. It reads code and never runs it.
+//! The last line printed is the class; lines starting with `REVIEW` come from path rules with `review = "..."`.
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use serde::Deserialize;
@@ -9,14 +10,42 @@ use syn::{Attribute, ImplItem, Item, ItemImpl};
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Class { A, B, C }
 
+// Unknown keys are an error (so the gate prints C): a typo like `code-only` or `clas` must not silently drop a rule.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Policy {
     default: Class, new_tests_only: Class, app_code: Class, saved_types: Class, existing_tests: Class,
-    path: Vec<PathRule>,
+    #[serde(default)] path: Vec<PathRule>,
 }
 
+/// `review` names who must review a matching file (e.g. "opus"); the gate prints a `REVIEW <who>` line for it.
 #[derive(Deserialize)]
-struct PathRule { class: Class, #[serde(default)] code_only: bool, paths: Vec<String>, why: String }
+#[serde(deny_unknown_fields)]
+struct PathRule { class: Class, #[serde(default)] code_only: bool, paths: Vec<String>, why: String, #[serde(default)] review: Option<String> }
+
+/// `dir/` matches the whole tree below it; a pattern without `/` matches the file name in any directory;
+/// `*` matches within one path segment and `**` across segments. Anything else must match exactly.
+fn matches(pat: &str, path: &str) -> bool {
+    if let Some(dir) = pat.strip_suffix('/') { return glob(&format!("{dir}/**"), path); }
+    if !pat.contains('/') { return glob(pat, path.rsplit('/').next().unwrap_or(path)); }
+    glob(pat, path)
+}
+
+fn glob(pat: &str, s: &str) -> bool {
+    fn go(p: &[u8], s: &[u8]) -> bool {
+        match p {
+            [] => s.is_empty(),
+            [b'*', b'*', rest @ ..] => {
+                if rest.is_empty() { return true; }
+                let rest = rest.strip_prefix(b"/").unwrap_or(rest);
+                (0..=s.len()).filter(|&i| i == 0 || s[i - 1] == b'/').any(|i| go(rest, &s[i..]))
+            }
+            [b'*', rest @ ..] => (0..=s.len()).take_while(|&i| i == 0 || s[i - 1] != b'/').any(|i| go(rest, &s[i..])),
+            [c, rest @ ..] => s.first() == Some(c) && go(rest, &s[1..]),
+        }
+    }
+    go(pat.as_bytes(), s.as_bytes())
+}
 
 type Counts = BTreeMap<String, usize>;
 
@@ -252,26 +281,40 @@ fn run() -> Result<Class, String> {
         println!("  saved types: {:?}", saved.types);
     }
     let mut worst = Class::A;
+    let mut reviews = 0;
     for pair in fields.chunks(2) {
         let [meta, path] = pair else { return Err("could not read the diff".into()) };
         let m: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
         let [old_mode, new_mode, _, _, status] = m[..] else { return Err("could not read the diff".into()) };
-        let rule = p.path.iter().find(|r| r.paths.iter().any(|x| path == x || (x.ends_with('/') && path.starts_with(x.as_str()))));
+        let path = *path;
+        // Every matching rule applies (the strictest wins), so a narrower C rule cannot be shadowed by an earlier B one.
+        let rules: Vec<&PathRule> = p.path.iter().filter(|r| r.paths.iter().any(|x| matches(x, path))).collect();
         let plain = status == "M" && old_mode == "100644" && new_mode == "100644";
-        let found = match rule {
-            Some(r) if !(r.code_only && plain) => vec![(r.class, r.why.clone())],
-            _ if path.starts_with("src/") && path.ends_with(".rs") => {
-                // A file added, removed or turned into a link is judged as if it had been empty on that side.
-                let side = |m: &BTreeMap<String, String>| m.get(*path).cloned().unwrap_or_default();
-                let mut f = judge_source(&p, &saved, &side(&before), &side(&after));
-                if !plain { f.push((p.default, "file added, removed or of an unusual kind".into())); }
-                if let Some(r) = rule && f.iter().any(|(c, _)| *c != p.new_tests_only) { f.push((r.class, r.why.clone())); }
-                f
-            }
-            _ => vec![(p.default, "added, removed, or not a kind of file the gate knows".into())],
-        };
-        for (c, why) in found { println!("  {c:?}  {path}: {why}"); worst = worst.max(c); }
+        let source = path.starts_with("src/") && path.ends_with(".rs");
+        // A code_only rule leaves a plain edit of a source file to the source rules (so new tests stay class A)
+        // and applies as soon as anything other than new tests changed. On a file the gate cannot parse it always applies.
+        let deferred = |r: &&&PathRule| r.code_only && plain && source;
+        let rule = |r: &PathRule| (r.class, r.why.clone(), r.review.clone());
+        let mut found: Vec<(Class, String, Option<String>)> = rules.iter().filter(|r| !deferred(r)).map(|r| rule(r)).collect();
+        let special = |m: &str| m == "120000" || m == "160000";
+        if special(old_mode) || special(new_mode) { found.push((Class::C, "a link or submodule, not a plain file".into(), None)); }
+        if source {
+            // A file added, removed or turned into a link is judged as if it had been empty on that side.
+            let side = |m: &BTreeMap<String, String>| m.get(path).cloned().unwrap_or_default();
+            let mut f: Vec<_> = judge_source(&p, &saved, &side(&before), &side(&after)).into_iter().map(|(c, w)| (c, w, None)).collect();
+            if !plain { f.push((p.default, "file added, removed or of an unusual kind".into(), None)); }
+            if f.iter().any(|(c, _, _)| *c != p.new_tests_only) { f.extend(rules.iter().filter(|r| deferred(r)).map(|r| rule(r))); }
+            found.extend(f);
+        } else if found.is_empty() {
+            found.push((p.default, "added, removed, or not a kind of file the gate knows".into(), None));
+        }
+        for (c, why, review) in found {
+            println!("  {c:?}  {path}: {why}");
+            if let Some(who) = review { println!("  REVIEW {who}  {path}: {why}"); reviews += 1; }
+            worst = worst.max(c);
+        }
     }
+    if reviews > 0 { println!("  {reviews} review line(s) above: those files need that reviewer, whoever wrote the change"); }
     Ok(worst)
 }
 
@@ -279,5 +322,39 @@ fn main() {
     match run() {
         Ok(c) => println!("{c:?}"),
         Err(e) => { eprintln!("gate: {e}"); println!("C"); std::process::exit(1); } // unsure means: hands off
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches;
+
+    #[test]
+    fn a_directory_rule_matches_everything_below_it() {
+        assert!(matches(".github/", ".github/workflows/ci.yml"));
+        assert!(matches("src/auth/", "src/auth/token.rs"));
+        assert!(!matches("src/auth/", "src/auth.rs"));
+    }
+
+    #[test]
+    fn a_name_without_slash_matches_in_any_directory() {
+        assert!(matches("*.pem", "tests/data/root.pem"));
+        assert!(matches("Cargo.toml", "crates/x/Cargo.toml"));
+        assert!(!matches("*.pem", "src/a.pem.txt"));
+    }
+
+    #[test]
+    fn a_star_stays_within_one_segment_and_two_stars_cross_them() {
+        assert!(matches("src/*.rs", "src/main.rs"));
+        assert!(!matches("src/*.rs", "src/a/b.rs"));
+        assert!(matches("src/**/secret*.rs", "src/a/b/secret_store.rs"));
+        assert!(matches("src/**/secret*.rs", "src/secret.rs"));
+    }
+
+    #[test]
+    fn a_plain_path_must_match_exactly() {
+        assert!(matches("src/fileio.rs", "src/fileio.rs"));
+        assert!(!matches("src/fileio.rs", "src/fileio.rs.bak"));
+        assert!(!matches("src/fileio.rs", "x/src/fileio.rs"));
     }
 }

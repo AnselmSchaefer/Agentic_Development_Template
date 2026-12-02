@@ -1,25 +1,23 @@
 #!/usr/bin/env bash
-# Does a test pass on the real code and fail on one mutant?
-# cargo-mutants 27.1 runs "delete field" mutants whatever -F says, so the verdict is read for the one mutant by name.
-# Usage: catches-mutant.sh <repo> <file> <mutant (regex)> <test name>      Runs the repo's code: no sandbox yet.
-# Set WORK_DIR if your scratch layout differs from <workspace>/work.
+# Does one test pass on the real code and fail on a mutant?
+# Usage: catches-mutant.sh <repo> <mutant.patch> <test>
+#   <mutant.patch>: a patch (git diff format, applied with patch -p1) that breaks the code under test,
+#                   e.g. made with `git diff > work/mutant.patch` after editing one line by hand
+#   <test>:         the exact test name as `cargo test -- --list` prints it, e.g. words::tests::thousands
+# Both runs go through sandbox-check.sh with CHECK_ONLY_TEST, each on a throwaway copy of the working
+# tree, so neither the real code nor the mutant runs outside the sandbox. Works for any change a patch can
+# express (no cargo-mutants needed, no guessing which generated mutant a name means).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-work=${WORK_DIR:-$here/../work}; mkdir -p "$work"
-cd "${1:?}" || exit 2; file=${2:?} mutant=${3:?} test=${4:?}
-out=$work/mutant-check; rm -rf "$out"; mkdir -p "$out/tmp"; trap 'rm -rf "$out/tmp"' EXIT
-export CARGO_TARGET_DIR=$work/mutant-target
-name=$(cargo mutants --list -f "$file" -F "$mutant" 2>/dev/null | grep -E -- "$mutant"); n=$(grep -c . <<<"$name")
-[ "$n" = 1 ] || { echo "FAIL  $n mutants match, need exactly 1"; exit 1; }
-for p in $(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[].name'); do cargo clean -q -p "$p"; done
-cargo test --locked "$test" >"$out/real.log" 2>&1; real=$?
-ran=$(awk '/^test result:/ {n+=$4+$6} END {print n+0}' "$out/real.log")
-[ "$ran" = 1 ] || { echo "FAIL  $ran tests match '$test', need exactly 1"; grep -E '^error' -A4 "$out/real.log" | head -12; exit 1; }
-[ $real = 0 ] && echo "ok    passes on the real code" || { echo "FAIL  fails on the real code"; grep -A3 panicked "$out/real.log"; exit 1; }
-unset CARGO_TARGET_DIR
-TMPDIR=$out/tmp cargo mutants -f "$file" -F "$mutant" -j 1 --timeout 120 -o "$out" -- --locked "$test" >"$out/mutant.log" 2>&1; code=$?
-said() { grep -qxF -- "$name" "$out/mutants.out/$1.txt" 2>/dev/null; }
-if said caught; then echo "ok    fails on the mutant: caught"
-elif said missed; then echo "FAIL  passes on the mutant too: not caught"; exit 1
-elif said timeout; then echo "FAIL  timed out: don't know"; exit 1
-else echo "FAIL  cargo mutants gave no verdict (exit $code)"; tail -5 "$out/mutant.log"; exit 1; fi
+work=${WORK_DIR:-$here/../work}; mkdir -p "$work"; work=$(cd "$work" && pwd -P)
+repo=$(cd "${1:?usage: catches-mutant.sh <repo> <mutant.patch> <test>}" && pwd -P) || exit 2
+patch=$(cd "$(dirname "${2:?}")" && pwd -P)/$(basename "$2"); [ -f "$patch" ] || { echo "FAIL  no patch file $2"; exit 2; }
+test=${3:?}
+m=$work/mutant-$$; trap 'rm -rf "$m"' EXIT
+cp -a "$repo/." "$m/"
+run() { CHECK_ONLY_TEST=$test "$here/sandbox-check.sh" "$m" | sed 's/^/   /'; return "${PIPESTATUS[0]}"; }
+echo "== real code"
+if run; then echo "ok    passes on the real code"; else echo "FAIL  fails on the real code"; exit 1; fi
+(cd "$m" && patch -s -p1 <"$patch") || { echo "FAIL  the mutant patch does not apply"; exit 1; }
+echo "== mutant"
+if run; then echo "FAIL  passes on the mutant too: not caught"; exit 1; else echo "ok    fails on the mutant: caught"; fi

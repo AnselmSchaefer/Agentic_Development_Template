@@ -13,6 +13,12 @@ from `factory/verdicts.jsonl.example`):
 All fields except `lesson`/`tried_in_app` should always be present; add fields freely —
 it is a log, not a database.
 
+With several repos per item (08), log one line per **item and repo**: `"item": "ISSUE-12/backend"`,
+`"commit"` = the item branch's head in that repo, `"gate"` = the last line of `factory/gate.sh`,
+`"review": ["<file>", ...]` for its `REVIEW` lines, `"model": "<who implemented it>"`, and `"ci"` =
+the result of `factory/sandbox-check.sh` (counts in `"check"`). Agreement per `model` tells you
+where the cheaper model can take more work.
+
 ## Why
 
 Every automated judgement should be comparable to the human verdict later. Compute
@@ -32,3 +38,8 @@ automate the categories where agreement is high; route the rest to a person.
   files were untouched). Allow once after review, then consider narrowing the rule.
 - Manual in-app testing catches what harness tests miss (small per-frame gesture steps).
 - Quota handoffs between agents are seamless when both go through the same gate.
+- Find an item of the same kind in git history before planning; with a precedent the mid-tier
+  model can implement at medium effort and the strong model only reviews the risky files.
+- Write each domain pitfall a review catches into the shared CLAUDE.md, so the next subagent
+  doesn't repeat it.
+- An ambiguous item goes to a person, not to a stronger model.

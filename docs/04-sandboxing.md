@@ -34,8 +34,10 @@ bypassPermissions --max-budget-usd N --no-session-persistence`) inside `bwrap` w
 - `GIT_AUTHOR_*` pinned to a distinct identity (`Factory Agent <agent@local>`), so agent
   commits are recognisable
 - refuses to run on a repo that still has git remotes (remove `origin` in the throwaway
-  clone, or set `ALLOW_REMOTE=1` knowingly) and optionally refuses the baseline clone
-  (`BASELINE_DIR`), so the pristine reference can't be mutated by accident
+  clone, or set `ALLOW_REMOTE=1` knowingly), refuses anything under `work/baseline*` and
+  optionally another path (`BASELINE_DIR`), so the pristine reference can't be mutated by
+  accident, and refuses **git worktrees**: a worktree's `.git` is a pointer into the main
+  checkout, so an agent in it could rewrite that checkout's refs, hooks and config
 - `--probe <clone> <shell-command>` runs a shell command in the same sandbox without any
   agent or credentials — used by `try-to-escape-sandbox.sh` to prove boundaries:
   cannot read `$HOME` canaries, `~/.ssh`, `~/.config/gh`, `factory/`, sibling repos;
