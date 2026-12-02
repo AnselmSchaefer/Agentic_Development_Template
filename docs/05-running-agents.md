@@ -37,13 +37,35 @@ trusted wrapper do it) after the gate + check pass.
    does the change.
 6. Append one line to the verdict log (see 06). That log is your eval set.
 
+## Several repos, several models
+
+For items that span repos, an orchestrator session plans and hands each repo to a subagent in
+its own worktree, routed by model (strong model plans and reviews, mid-tier model implements):
+see [08](08-routing-and-orchestration.md) and `workspace/ROUTING.md`. The subagent brief from
+there doubles as the prompt file for `run-agent.sh`.
+
 ## Budgets and limits
 
 - `--max-budget-usd` (env `MAX_BUDGET_USD`, default 5) caps each run.
 - `AGENT_MODEL` picks the model; use a mid-tier model for writing patches, a strong one
   for review.
-- One item per run, one branch per item. Never run on the baseline clone
-  (`BASELINE_DIR` guard).
+- One item per run, one branch per item. Never on a baseline clone: anything under
+  `work/baseline*` is refused, and `BASELINE_DIR` adds another path.
+- Never on a git worktree (refused): its `.git` lives in the main checkout, so the agent
+  could rewrite that checkout's refs, hooks and config. Clone instead
+  (`git clone --no-hardlinks <worktree> work/agent-<item>`), then fetch the result back.
+- If an agent fails the same check twice, hand the item up to a stronger model or a person
+  (ROUTING.md §3); if the item itself is unclear, ask a person — a stronger guess is still a guess.
+
+## Checking that a fix's test catches the bug
+
+```
+git diff > work/mutant.patch        # after breaking the fixed line by hand (then git checkout it back)
+factory/catches-mutant.sh <repo> work/mutant.patch words::tests::thousands_are_grouped
+```
+
+The test must pass on the real code and fail with the patch applied. Both runs go through
+`sandbox-check.sh` on throwaway copies, so neither runs outside the sandbox.
 - If the agent hits a quota mid-issue, hand the same prompt + branch to another agent —
   the gate and sandbox-check are identical, so the handoff is seamless (this happened
   in practice and worked).

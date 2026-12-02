@@ -39,20 +39,29 @@ factory → phase 3: measure and automate more).
 │   ├── check.sh              #   trusted check: per-process test exit codes + limits ratchet
 │   ├── sandbox-check.sh      #   check.sh in an offline bwrap sandbox, repo read-only
 │   ├── check-drift.sh        #   limits.env must equal CI's limits
-│   ├── policy.toml           #   A/B/C rules for every change
+│   ├── check-ratchet.sh      #   no limit may get looser than in git history
+│   ├── policy.toml           #   A/B/C rules for every change (+ review = "opus" routing)
+│   ├── policies/ limits/     #   optional per-repo policies and limits (several repos)
 │   ├── limits.env            #   MIN_PASSED / MAX_IGNORED / MAX_CLIPPY ratchet
 │   ├── gate/                 #   Rust: gate <policy> <repo> <base> <head> → A|B|C (unsure = C)
+│   ├── gate.sh               #   the gate with the repo's policy; prints REVIEW lines
 │   ├── run-agent.sh          #   unattended agent in a bwrap sandbox (--probe tests boundaries)
 │   ├── try-to-fool-check.sh  #   attacks that check.sh must catch
 │   ├── try-to-break.sh       #   attacks the gate must classify correctly (+ CI drift)
 │   ├── try-to-escape-sandbox.sh # proves secrets/network/repo writes are blocked
-│   ├── catches-mutant.sh     #   one test vs one mutant
+│   ├── gate-smoke.sh ratchet-smoke.sh # self-contained tests, run in CI
+│   ├── catches-mutant.sh     #   one test vs one mutant patch, sandboxed
 │   └── verdicts.jsonl.example
 ├── in-repo/                  # copy this INTO each target project
 │   ├── AGENTS.md             #   agent instructions: commands, done-means, style
 │   ├── ARCHITECTURE.md       #   skeleton for the rules that bite + guarding tests
 │   └── .github/              #   PR template (root cause → fix → tests), issue templates, CI
-├── docs/                     # methodology, trust model, checks, sandboxing, agents, log, rollout
+├── workspace/                # copy into an ORCHESTRATOR workspace for multi-repo items
+│   ├── AGENTS.md             #   item workflow: fetch → precedent → plan → worktrees → subagents → verify → gate → hand back
+│   ├── ROUTING.md            #   strong model plans/reviews, mid-tier model implements; hand-up and stop rules
+│   ├── CONTRACTS.md          #   how the repos fit together, where each feature lives
+│   └── shared-CLAUDE.md      #   project-wide facts + learned pitfalls, for the parent folder
+├── docs/                     # methodology, trust model, checks, sandboxing, agents, log, rollout, routing
 ├── scripts/setup.sh          # scaffolds a new workspace + target repo from this template
 └── .github/workflows/        # CI for this template repo itself (builds gate, syntax-checks scripts)
 ```
@@ -67,7 +76,10 @@ ratchet (`at least N passed`, `at most M ignored`, `at most K clippy warnings`) 
 humans loosen, mirrored in CI and drift-checked. **Agents and untrusted code run only
 in bubblewrap sandboxes** — no network, no `$HOME`, read-only repo — proven by the
 `try-to-*` attack scripts. Every human verdict is appended to `verdicts.jsonl`;
-agreement per category tells you what to automate next.
+agreement per category tells you what to automate next. To spend fewer tokens, a **strong
+model plans and reviews while a mid-tier model implements**; the gate prints `REVIEW opus`
+for the files the strong model must look at, so that routing is enforced, not remembered
+([08](docs/08-routing-and-orchestration.md)).
 
 ## Requirements
 
@@ -85,6 +97,7 @@ use the path rules + default class.
 - [05 Running agents](docs/05-running-agents.md) — prompt pattern, budgets, loop
 - [06 Verdict log](docs/06-verdict-log.md) — schema, agreement metrics, lessons
 - [07 Rollout phases](docs/07-rollout-phases.md) — day 1 → month 2+
+- [08 Routing & orchestration](docs/08-routing-and-orchestration.md) — strong model plans and reviews, cheaper model implements; several repos per item
 
 ## License
 

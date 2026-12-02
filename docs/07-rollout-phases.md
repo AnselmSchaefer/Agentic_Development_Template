@@ -38,6 +38,12 @@ for the full 13-stage detail.
 - Post-training on accepted PRs only pays off at very large scale; better context files
   and eval-driven routing give most of the gain for small teams.
 
+## Phase 2b — several repos, routed models (when items span repos)
+
+An orchestrator workspace plans each item, a mid-tier model implements per repo in worktrees, a
+strong model reviews what the gate flags with `REVIEW`. See [08](08-routing-and-orchestration.md);
+copy `workspace/` into the workspace root and `workspace/shared-CLAUDE.md` one folder up.
+
 ## Starter checklist
 
 - [ ] `AGENTS.md` / `ARCHITECTURE.md` in the target repo
@@ -45,9 +51,10 @@ for the full 13-stage detail.
 - [ ] CLI/MCP surface for the app
 - [ ] root cause → fix → tests PR template
 - [ ] policy.toml classes + gate binary built
-- [ ] limits.env ratchet, mirrored in CI (check-drift.sh green)
+- [ ] limits.env ratchet, mirrored in CI (check-drift.sh green), guarded by check-ratchet.sh
 - [ ] cheap triage (+ referee for disagreements)
 - [ ] coding agent runs only via run-agent.sh (sandbox)
 - [ ] strong-model review + adversarial re-review
+- [ ] ROUTING.md: which model implements, which reviews; `review = "opus"` rules in the policy
 - [ ] single audited write path for any GitHub writes
 - [ ] verdict log → agreement metrics

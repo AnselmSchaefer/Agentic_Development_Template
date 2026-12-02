@@ -2,13 +2,18 @@
 
 This repo is a **template for agentic development workspaces**: `factory/` is the
 trusted harness that lives outside any target repo, `in-repo/` is copied into target
-projects, `docs/` explains the methodology. Read [README.md](README.md) and
+projects, `workspace/` is copied into an orchestrator workspace (multi-repo items, model
+routing), `docs/` explains the methodology. Read [README.md](README.md) and
 [factory/README.md](factory/README.md) first.
 
 ## Commands
 
-- `bash -n factory/*.sh scripts/*.sh` — syntax-check all scripts (also done in CI)
-- `cargo build --release` in `factory/gate/` — build the gate; `cargo test` there too
+- `bash -n factory/*.sh factory/lib/*.sh scripts/*.sh` — syntax-check all scripts (also done in CI)
+- `cargo build --release` in `factory/gate/` — build the gate; `cargo test` and
+  `cargo clippy --all-targets -- -D warnings` there too
+- `factory/gate-smoke.sh` and `factory/ratchet-smoke.sh` — self-contained tests of the gate's
+  rules and the limits ratchet (no target repo needed; also in CI)
+- `factory/check-ratchet.sh` — before committing a change to `limits.env` or `limits/`
 - `cargo build` in `factory/gate/` and `GATE_EXPLAIN=1 factory/gate/target/debug/gate factory/policy.toml <clone> <base> <head>` — try the gate on a real clone
 - Self-tests need a target repo: clone one into `work/baseline`, then
   `BASELINE_REPO=work/baseline CHECK_REPO=owner/name factory/try-to-break.sh`
@@ -37,4 +42,6 @@ projects, `docs/` explains the methodology. Read [README.md](README.md) and
    `CHECK_REPO`, `WORK_DIR`, ...).
 2. The gate must print `C` on any doubt. Never make it more permissive to green a test.
 3. `limits.env` is a ratchet: only tighten in this template; per-project loosening is a
-   human decision in that project's workspace, not here.
+   human decision in that project's workspace, not here (`check-ratchet.sh` enforces it).
+4. `workspace/` files are placeholders with `<...>` and `ADAPT ME`: no real project names,
+   models routed by role (strong / mid-tier / cheap), the gate's `review = "opus"` as example.
