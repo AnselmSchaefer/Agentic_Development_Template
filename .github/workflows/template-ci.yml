@@ -1,6 +1,7 @@
-# CI for this template repo: all shell scripts must parse, the gate must build and
-# test clean. Run the behavioral self-tests (factory/try-to-*.sh) locally with a real
-# BASELINE_REPO — they need a target project clone.
+# CI for this template repo: all shell scripts must parse, the gate must build and test clean,
+# and the self-contained smoke tests (gate on a synthetic repo, limits ratchet) must pass.
+# Run the behavioral self-tests (factory/try-to-*.sh) locally with a real BASELINE_REPO —
+# they need a target project clone.
 name: template-ci
 
 on:
@@ -16,7 +17,7 @@ jobs:
       - name: Syntax-check all shell scripts
         run: |
           fail=0
-          for f in factory/*.sh scripts/*.sh; do
+          for f in factory/*.sh factory/lib/*.sh scripts/*.sh; do
             if bash -n "$f"; then echo "ok    $f"; else echo "FAIL  $f"; fail=1; fi
           done
           exit $fail
@@ -26,25 +27,14 @@ jobs:
           cd factory/gate
           cargo build --release --locked
           cargo test --locked
+      - name: Clippy on the gate
+        run: cd factory/gate && cargo clippy --locked --all-targets -- -D warnings
       - name: Gate smoke test on a synthetic repo
+        run: factory/gate-smoke.sh
+      - name: Limits ratchet smoke test
+        run: factory/ratchet-smoke.sh
+      - name: The ratchet holds against the previous commit
+        if: github.event_name == 'pull_request'
         run: |
-          set -e
-          gate=$PWD/factory/gate/target/release/gate
-          policy=$PWD/factory/policy.toml
-          t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-          git init -q -b main "$t/r"; cd "$t/r"; mkdir src
-          printf 'pub fn add(a: u8, b: u8) -> u8 { a + b }\n\n#[derive(serde::Serialize, serde::Deserialize)]\npub struct Saved { pub x: u8 }\n\n#[cfg(test)]\nmod t {\n    #[test]\n    fn adds() { assert_eq!(super::add(1, 2), 3); }\n}\n' > src/lib.rs
-          git add -A; git -c user.name=t -c user.email=t@t commit -qm base
-          base=$(git rev-parse HEAD)
-          run_gate() { out=$("$gate" "$policy" . "$1" HEAD 2>&1) || true; tail -1 <<<"$out"; }
-          perl -0pi -e 's/\n\}\s*$/\n\n    #[test] fn zz_new() { assert_eq!(super::add(2,2), 4); }\n}\n/' src/lib.rs
-          git add -A; git -c user.name=t -c user.email=t@t commit -qm test
-          a=$(run_gate "$base"); git reset -q --hard "$base"
-          echo 'pub fn zz() {}' >> src/lib.rs
-          git add -A; git -c user.name=t -c user.email=t@t commit -qm code
-          b=$(run_gate "$base"); git reset -q --hard "$base"
-          sed -i 's/pub x: u8/pub x: u16/' src/lib.rs
-          git add -A; git -c user.name=t -c user.email=t@t commit -qm saved
-          c=$(run_gate "$base")
-          echo "tests-only=$a app-code=$b serde-change=$c"
-          [ "$a" = A ] && [ "$b" = B ] && [ "$c" = C ] && echo "ok    gate smoke: A=$a B=$b C=$c" || { echo "FAIL  gate smoke"; exit 1; }
+          git fetch -q --depth=1 origin "${{ github.base_ref }}"
+          factory/check-ratchet.sh FETCH_HEAD

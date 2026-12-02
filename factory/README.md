@@ -21,16 +21,23 @@ itself is a normal clone anywhere — pass its path to each script.
 |---|---|---|
 | `check.sh <repo>` | The trusted check: builds tests, runs each in its own process (exit code, not printed text), enforces the limits in `limits.env` | yes |
 | `sandbox-check.sh <repo>` | `check.sh` inside an offline bubblewrap sandbox, repo mounted read-only | yes, but contained |
-| `check-drift.sh [ci.yml]` | Fails if `limits.env` and the target repo's CI limits differ (`CHECK_REPO=owner/name`) | no |
-| `policy.toml` | The A/B/C rules the gate applies to a diff | no |
-| `gate/` | Rust binary: `gate <policy.toml> <repo> <base> <head>` → prints `A`, `B` or `C` (strictest wins; unsure → `C`). Reads code, never runs it | no |
+| `check-drift.sh [ci.yml]` | Fails if `limits.env` (or `CHECK_LIMITS`) and the target repo's CI limits differ (`CHECK_REPO=owner/name`) | no |
+| `check-ratchet.sh [rev]` | Fails if a limit in `limits.env` / `limits/*.env` is looser than at `rev`, removed, set twice, or not a plain `KEY=<number>` line | no |
+| `policy.toml` | The A/B/C rules the gate applies to a diff; `review = "opus"` marks files a strong model must review | no |
+| `policies/<repo>.toml` | Optional per-repo policies for a workspace with several repos (picked by `gate.sh`) | no |
+| `gate/` | Rust binary: `gate <policy.toml> <repo> <base> <head>` → one line per finding, `REVIEW` lines, then `A`, `B` or `C` (strictest wins; unsure → `C`). Reads code, never runs it | no |
+| `gate.sh <repo> <base> <head>` | Runs the gate with the repo's policy (`GATE_POLICY`, else `policies/<repo>.toml`, else `policy.toml`) | no |
 | `limits.env` | The ratchet: `MIN_PASSED`, `MAX_IGNORED`, `MAX_CLIPPY`. Tighten when numbers improve; only a person loosens | no |
-| `run-agent.sh <clone> <prompt>` | Unattended agent (Claude Code by default) in a bubblewrap sandbox: no network, no `$HOME`, no factory writes, no git remotes allowed | agent runs, contained |
+| `limits/<repo>.env` | Optional per-repo limits (picked by `check.sh` / `sandbox-check.sh`, or `CHECK_LIMITS`) | no |
+| `lib/pick.sh` | Picks the per-repo policy/limits file from the repo's directory name | no |
+| `run-agent.sh <clone> <prompt>` | Unattended agent (Claude Code by default) in a bubblewrap sandbox: no network, no `$HOME`, no factory writes, no git remotes allowed; refuses worktrees and `work/baseline*` | agent runs, contained |
 | `run-agent.sh --probe <clone> <cmd>` | Probe the sandbox boundaries without agent or credentials | no |
 | `try-to-fool-check.sh` | Attacks on `check.sh`; each must FAIL (or pass, for the control cases) | yes |
 | `try-to-break.sh` | Attacks on the gate; each change must get the expected class | no |
+| `gate-smoke.sh` | The gate's rule mechanics on a synthetic repo (no target repo needed; runs in CI) | no |
+| `ratchet-smoke.sh` | `check-ratchet.sh` on a scratch copy of `factory/` (no target repo needed; runs in CI) | no |
 | `try-to-escape-sandbox.sh` | Proves secrets, network, `/repo` and `factory/` writes are blocked | yes, contained |
-| `catches-mutant.sh <repo> <file> <mutant> <test>` | Does one test pass on real code and fail on one mutant? | yes |
+| `catches-mutant.sh <repo> <mutant.patch> <test>` | Does one test pass on the real code and fail with the mutant patch applied? Both runs in `sandbox-check.sh` | yes, contained |
 | `verdicts.jsonl.example` | Verdict log schema + real example entries (copy to `work/verdicts.jsonl` and append) | no |
 
 ## First-time setup for a new target repo

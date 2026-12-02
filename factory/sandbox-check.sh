@@ -12,6 +12,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=${WORK_DIR:-$here/../work}
 mkdir -p "$work"
 repo=$(cd "${1:?usage: sandbox-check.sh <repo>}" && pwd) || exit 2
+# The limits are picked here, on the host: inside the sandbox the repo is just /repo.
+source "$here/lib/pick.sh"
+limits=${CHECK_LIMITS:-}
+[ -n "$limits" ] || limits=$(pick_for_repo "$repo" "$here/limits" .env "$here/limits.env") || exit 2
+limits=$(cd "$(dirname "$limits")" && pwd)/$(basename "$limits")
+case "$limits" in "$here"/*) ;; *) echo "FAIL  limits file must be inside factory/: $limits"; exit 2;; esac
 target_dir=${CARGO_TARGET_DIR:-$work/target}
 mkdir -p "$target_dir"
 
@@ -55,7 +61,9 @@ bwrap_args=(
   --setenv TMPDIR "/tmp"
   --setenv TERM "dumb"
   --setenv LANG "C.UTF-8"
+  --setenv CHECK_LIMITS "/factory/${limits#"$here"/}"
 )
+[ -n "${CHECK_ONLY_TEST:-}" ] && bwrap_args+=(--setenv CHECK_ONLY_TEST "$CHECK_ONLY_TEST")
 [ -d "$HOME/.cargo/git" ] && bwrap_args+=(--ro-bind "$HOME/.cargo/git" /sandbox/cargo/git)
 
 exec bwrap "${bwrap_args[@]}" /factory/check.sh /repo

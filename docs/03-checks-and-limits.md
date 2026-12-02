@@ -29,11 +29,25 @@ a disposable `work/` directory.
 Tighten the numbers when the real numbers improve. **Only a person loosens them.** Never
 let an agent lower a limit to make its PR green.
 
+`factory/check-ratchet.sh [rev]` enforces that on the factory's own history: it fails when a
+limit in `limits.env` or `limits/*.env` is looser than at `rev` (default `HEAD`; CI uses the
+PR's base), a limit or a limits file disappeared, or a file sets a limit twice (the last one
+would win). Because `check.sh` sources these files, only plain `KEY=<number>` lines, comments
+and blank lines are allowed — an `export MIN_PASSED=0` or `$(...)` line fails. A person who
+loosens a limit does it in its own commit and says why. `factory/ratchet-smoke.sh` tests the
+script itself, without a target repo.
+
+## Several repos
+
+`factory/limits/<repo>.env` per repo, picked like the policies (see 02 and `lib/pick.sh`);
+without a match `limits.env` is used. `sandbox-check.sh` picks the file on the host and
+passes it into the sandbox, and refuses a limits file outside `factory/`.
+
 ## Drift between factory and CI
 
 The target repo's CI (see `in-repo/.github/workflows/ci.yml`) enforces the same three
 numbers so a human looking at CI sees the same bar. `factory/check-drift.sh` fails when
-`limits.env` and CI's copy differ — every place that sets a number counts, because a
+`limits.env` (or `CHECK_LIMITS`) and CI's copy differ — every place that sets a number counts, because a
 second assignment further down would override the first. `try-to-break.sh` replays drift
 attacks (lower limit in CI, limit removed, `MIN_PASSED: 0` injected into a later step)
 and requires the drift check to catch each.
@@ -46,4 +60,7 @@ factory/sandbox-check.sh /path/to/clone         # untrusted code, offline sandbo
 ```
 
 Both serialize through a lock file in `work/` because they share the build directory.
+`CHECK_LIMITS=<file>` picks the limits file explicitly. `CHECK_ONLY_TEST=<exact test name>`
+runs one test (used by `catches-mutant.sh`): the ratchet and clippy are skipped, and the test
+must have run and passed.
 `CARGO_TARGET_DIR` overrides where build artifacts go.

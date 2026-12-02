@@ -12,6 +12,10 @@
 #   AGENT_TARGET_DIR (default: $WORK_DIR/agent-target, separate from check.sh's target; WORK_DIR defaults to ../work)
 #   BASELINE_DIR     (optional: refuse to run on this path, e.g. your pristine baseline clone)
 #   ALLOW_REMOTE=1   (default: refuses if repo has git remotes configured)
+#
+# Always refused: git worktrees (their .git lives in the main checkout, so the agent could rewrite its
+# refs, hooks and config) and anything under $WORK_DIR/baseline* (the pristine reference clones).
+# A prompt of "-" is read from stdin.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -37,6 +41,12 @@ if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "FAIL  $repo is not a git repository" >&2
   exit 2
 fi
+if [ "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)" != "$(git -C "$repo" rev-parse --path-format=absolute --git-dir)" ]; then
+  echo "FAIL  $repo is a git worktree (its .git is in the main checkout); use a throwaway clone in work/" >&2
+  exit 2
+fi
+work_abs=$(mkdir -p "$work" && cd "$work" && pwd)
+case "$repo" in "$work_abs"/baseline*) echo "FAIL  refusing the baseline clone $repo; use a throwaway clone" >&2; exit 2;; esac
 if [ "${ALLOW_REMOTE:-0}" != "1" ] && [ -n "$(git -C "$repo" remote)" ]; then
   echo "FAIL  $repo still has git remote(s): $(git -C "$repo" remote | tr '\n' ' ') — remove origin or set ALLOW_REMOTE=1" >&2
   exit 2

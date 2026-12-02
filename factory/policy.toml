@@ -3,6 +3,13 @@
 #   B = the agent proposes, a person approves
 #   C = agents do not touch; a person does the change
 # The strictest class of any part of a change wins. Anything not recognised gets `default`.
+# Unknown keys are an error (the gate then prints C), so a typo cannot silently drop a rule.
+#
+# Path rules: `dir/` matches the tree below it, a pattern without `/` matches the file name in any
+# directory (`*.pem`), `*` matches within one path segment and `**` across. Every matching rule applies.
+# Links and submodules are always C. `review = "opus"` makes the gate print `REVIEW opus  <file>: <why>`:
+# that file needs a review by that model or person, whoever wrote the change (see ROUTING.md).
+# For a workspace with several repos, put one policy per repo in factory/policies/ (see its README).
 #
 # ADAPT ME: replace the example paths with your repo's real ones. The numbered classes
 # below are the ones the gate's source-parsing logic and try-to-break.sh refer to.
@@ -24,6 +31,18 @@ why = "saved file format"
 #   code_only = true
 #   paths = ["src/versions.rs"]
 #   why = "backups of user data"
+
+# Files a strong model must review even when the class is B, e.g. authentication or permission checks:
+#   [[path]]
+#   class = "B"
+#   review = "opus"
+#   paths = ["src/auth/", "src/**/permission*.rs"]
+#   why = "authentication and permissions"
+
+[[path]]                 # key material never comes from an agent
+class = "C"
+paths = ["*.pem", "*.key", "*.p12", "*.jks", ".env"]
+why = "secrets and certificates"
 
 [[path]]                 # 4: instructions for agents
 class = "B"

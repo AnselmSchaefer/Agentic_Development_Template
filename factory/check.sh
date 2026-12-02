@@ -6,12 +6,22 @@
 #
 # Layout contract: this script lives in <workspace>/factory/ and scratch space is
 # <workspace>/work/ (override with WORK_DIR). Set WORK_DIR if your layout differs.
+#
+# Limits: CHECK_LIMITS if set; else factory/limits/<name>.env whose <name> is part of the repo's name;
+# else factory/limits.env (see lib/pick.sh).
+# CHECK_ONLY_TEST=<exact test name> runs just that test (for catches-mutant.sh): the ratchet and clippy
+# are skipped, and the test must have run and passed.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=${WORK_DIR:-$here/../work}
 mkdir -p "$work"
-source "$here/limits.env"
-cd "${1:?usage: check.sh <repo>}" || exit 2
+source "$here/lib/pick.sh"
+repo=${1:?usage: check.sh <repo>}
+limits=${CHECK_LIMITS:-}
+[ -n "$limits" ] || limits=$(pick_for_repo "$repo" "$here/limits" .env "$here/limits.env") || exit 2
+source "$limits" || exit 2
+only=${CHECK_ONLY_TEST:-}
+cd "$repo" || exit 2
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$work/target}
 # One check at a time: they share the build folder.
 exec 9>"$work/.check.lock"; flock 9
@@ -33,11 +43,17 @@ passed=0; ignored=0
 while read -r bin; do
   "$bin" --list --ignored --format terse 2>/dev/null | sed -n 's/: test$//p' | sort >"$log.ign"
   "$bin" --list --format terse 2>/dev/null | sed -n 's/: test$//p' | sort | comm -23 - "$log.ign" >"$log.all"
+  if [ -n "$only" ]; then grep -qxF -- "$only" "$log.all" && printf '%s\n' "$only" >"$log.all" || : >"$log.all"; : >"$log.ign"; fi
   export bin
   xargs -r -d '\n' -P "$(nproc)" -I{} sh -c 'if timeout 120 "$bin" --exact "$1" >/dev/null 2>&1; then echo "P $1"; else echo "F $1"; fi' _ {} <"$log.all" >"$log.res"
   passed=$((passed + $(grep -c '^P ' "$log.res"))); ignored=$((ignored + $(wc -l <"$log.ign")))
   if grep -q '^F ' "$log.res"; then bad "failing tests:"; grep '^F ' "$log.res" | head -8; fi
 done < <(jq -r 'select(.profile.test==true and .executable!=null) | .executable' "$log.json")
+if [ -n "$only" ]; then
+  if (( passed >= 1 )) && [ $fail = 0 ]; then ok "$only passed"; elif [ $fail = 0 ]; then bad "no test named $only ran"; fi
+  exit $fail
+fi
+echo "      limits: ${limits#"$here"/}"
 if (( passed >= MIN_PASSED )); then ok "$passed passed (at least $MIN_PASSED)"; else bad "$passed passed, need at least $MIN_PASSED"; fi
 if (( ignored <= MAX_IGNORED )); then ok "$ignored ignored (at most $MAX_IGNORED)"; else bad "$ignored ignored, at most $MAX_IGNORED"; fi
 
